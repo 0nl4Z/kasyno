@@ -30,6 +30,7 @@ public final class Menu implements Listener {
         int stawka;          // indeks na liscie stawek
         boolean kreci;       // trwa animacja
         Gry.Blackjack bj;
+        String grupa;        // mebel, przy ktorym siedzi gracz (null = z komendy)
         Okno(Typ typ) { this.typ = typ; }
         @Override public Inventory getInventory() { return inv; }
     }
@@ -42,6 +43,8 @@ public final class Menu implements Listener {
     private final KasynoPlugin plugin;
     private final Konta konta;
     private final Random random = new SecureRandom();
+
+    Stoly stoly;
 
     public Menu(KasynoPlugin plugin, Konta konta) {
         this.plugin = plugin;
@@ -76,8 +79,28 @@ public final class Menu implements Listener {
         otworz(p, Typ.GLOWNE, "Kasyno", 0);
     }
 
+    void otworzStol(Player p, Stoly.Rodzaj rodzaj, String grupa) {
+        switch (rodzaj) {
+            case BJ -> otworz(p, Typ.BLACKJACK, "Blackjack", 0, grupa);
+            case RULETKA -> otworz(p, Typ.RULETKA, "Ruletka", 0, grupa);
+            case AUTOMAT -> otworz(p, Typ.SLOTY, "Automat", 0, grupa);
+        }
+    }
+
+    void zamknij(Player p) {
+        if (p.getOpenInventory().getTopInventory().getHolder() instanceof Okno o) {
+            dokoncz(p, o);
+            p.closeInventory();
+        }
+    }
+
     private void otworz(Player p, Typ typ, String tytul, int stawka) {
+        otworz(p, typ, tytul, stawka, null);
+    }
+
+    private void otworz(Player p, Typ typ, String tytul, int stawka, String grupa) {
         Okno o = new Okno(typ);
+        o.grupa = grupa;
         o.stawka = stawka;
         o.inv = Bukkit.createInventory(o, typ == Typ.GLOWNE ? 27 : 54, tekst(tytul));
         rysuj(p, o);
@@ -100,7 +123,7 @@ public final class Menu implements Listener {
             return;
         }
 
-        inv.setItem(45, item(Material.ARROW, "Powrót"));
+        inv.setItem(45, item(Material.ARROW, o.grupa == null ? "Powrót" : "Zamknij"));
         inv.setItem(49, item(Material.SUNFLOWER, saldo));
         inv.setItem(53, item(Material.GOLD_BLOCK, "Stawka: " + stawka(o), "Kliknij, aby zmienić"));
 
@@ -199,7 +222,9 @@ public final class Menu implements Listener {
         }
         boolean rozdanieTrwa = o.bj != null && !o.bj.koniec;
         if (slot == 45) {
-            otworzGlowne(p); // zamkniecie okna samo rozliczy blackjacka
+            // zamkniecie okna samo rozliczy blackjacka
+            if (o.grupa == null) otworzGlowne(p);
+            else p.closeInventory();
         } else if (slot == 53 && !rozdanieTrwa) {
             o.stawka = (o.stawka + 1) % stawki().size();
             o.bj = null;
@@ -250,7 +275,7 @@ public final class Menu implements Listener {
      * Wynik jest losowany i wyplacany od razu, animacja to tylko efekt.
      * Dzieki temu wyjscie z gry lub restart nie gubi zetonow.
      */
-    private void animuj(Player p, Okno o, long wyplata, Runnable klatka, Runnable finisz) {
+    private void animuj(Player p, Okno o, long wyplata, String wynik, Runnable klatka, Runnable finisz) {
         o.kreci = true;
         int[] tick = {0};
         Bukkit.getScheduler().runTaskTimer(plugin, zadanie -> {
@@ -267,6 +292,7 @@ public final class Menu implements Listener {
             o.kreci = false;
             rysuj(p, o);
             finisz.run();
+            if (o.grupa != null) stoly.ekran(p.getWorld(), p.getLocation(), o.grupa, wynik);
             p.sendMessage(tekst(wyplata > 0 ? "Wypłata: " + wyplata + " żetonów" : "Tym razem przegrana."));
             p.playSound(p.getLocation(), wyplata > 0 ? Sound.ENTITY_PLAYER_LEVELUP : Sound.ENTITY_VILLAGER_NO, 1f, 1f);
         }, 1L, 2L);
@@ -279,7 +305,7 @@ public final class Menu implements Listener {
         long wyplata = stawka * Gry.mnoznikSlotow(a, b, c);
         konta.dodaj(p.getUniqueId(), wyplata);
         int[] wynik = {a, b, c};
-        animuj(p, o, wyplata, () -> {
+        animuj(p, o, wyplata, NAZWY[a] + " | " + NAZWY[b] + " | " + NAZWY[c], () -> {
             for (int i = 0; i < 3; i++) {
                 int s = random.nextInt(SYMBOLE.length);
                 o.inv.setItem(21 + i, item(SYMBOLE[s], NAZWY[s]));
@@ -305,10 +331,11 @@ public final class Menu implements Listener {
         };
         long stawka = stawka(o);
         if (zaklad == null || !pobierz(p, stawka)) return;
+        if (o.grupa != null) stoly.gestKrupiera(p.getLocation(), o.grupa);
         int liczba = random.nextInt(37);
         long wyplata = zaklad.wygrywa(liczba) ? stawka * zaklad.mnoznik : 0;
         konta.dodaj(p.getUniqueId(), wyplata);
-        animuj(p, o, wyplata,
+        animuj(p, o, wyplata, "Wypadło: " + liczba,
                 () -> o.inv.setItem(13, pole(random.nextInt(37))),
                 () -> o.inv.setItem(13, pole(liczba)));
     }
@@ -324,7 +351,7 @@ public final class Menu implements Listener {
         boolean orzel = random.nextBoolean();
         long wyplata = orzel == wyborOrzel ? stawka * 195 / 100 : 0;
         konta.dodaj(p.getUniqueId(), wyplata);
-        animuj(p, o, wyplata,
+        animuj(p, o, wyplata, orzel ? "Orzeł" : "Reszka",
                 () -> o.inv.setItem(13, item(random.nextBoolean() ? Material.GOLD_INGOT : Material.IRON_INGOT, "..."))
                 , () -> o.inv.setItem(13, item(orzel ? Material.GOLD_INGOT : Material.IRON_INGOT,
                         orzel ? "Orzeł!" : "Reszka!")));
@@ -350,6 +377,7 @@ public final class Menu implements Listener {
         } else {
             return;
         }
+        if (o.grupa != null) stoly.gestKrupiera(p.getLocation(), o.grupa);
         // kazde rozdanie konczy sie tu dokladnie raz
         if (o.bj.koniec) konta.dodaj(p.getUniqueId(), o.bj.wyplata);
         rysuj(p, o);

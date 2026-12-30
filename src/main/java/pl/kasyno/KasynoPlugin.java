@@ -11,13 +11,17 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class KasynoPlugin extends JavaPlugin {
     private Konta konta;
     private Menu menu;
+    private Stoly stoly;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         konta = new Konta(this);
         menu = new Menu(this, konta);
+        stoly = new Stoly(this, menu);
+        menu.stoly = stoly;
         getServer().getPluginManager().registerEvents(menu, this);
+        getServer().getPluginManager().registerEvents(stoly, this);
         // zapis co 30 sekund
         getServer().getScheduler().runTaskTimer(this, () -> konta.zapisz(), 600L, 600L);
     }
@@ -25,6 +29,7 @@ public final class KasynoPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         if (menu != null) menu.zamknijWszystko();
+        if (stoly != null) stoly.wstanWszyscy();
         if (konta != null) konta.zapisz();
     }
 
@@ -37,6 +42,10 @@ public final class KasynoPlugin extends JavaPlugin {
             return true;
         }
         if (komenda.getName().equals("kasyno")) {
+            if (!getConfig().getBoolean("komenda-kasyno", true)) {
+                gracz.sendMessage(Menu.tekst("Usiądź przy stole lub automacie w kasynie."));
+                return true;
+            }
             menu.otworzGlowne(gracz);
             return true;
         }
@@ -68,6 +77,9 @@ public final class KasynoPlugin extends JavaPlugin {
     }
 
     private boolean admin(CommandSender nadawca, String[] args) {
+        if (args.length >= 1 && (args[0].equalsIgnoreCase("postaw") || args[0].equalsIgnoreCase("usun"))) {
+            return meble(nadawca, args);
+        }
         if (args.length != 3) return false;
         if (!List.of("daj", "zabierz", "ustaw").contains(args[0].toLowerCase())) return false;
         OfflinePlayer cel = Bukkit.getOfflinePlayerIfCached(args[1]);
@@ -82,6 +94,27 @@ public final class KasynoPlugin extends JavaPlugin {
             default -> konta.ustaw(cel.getUniqueId(), ile);
         }
         nadawca.sendMessage(Menu.tekst("Saldo " + args[1] + ": " + konta.saldo(cel.getUniqueId())));
+        return true;
+    }
+
+    private boolean meble(CommandSender nadawca, String[] args) {
+        if (!(nadawca instanceof Player gracz)) {
+            nadawca.sendMessage("Ta komenda jest tylko dla graczy.");
+            return true;
+        }
+        if (args[0].equalsIgnoreCase("usun")) {
+            gracz.sendMessage(Menu.tekst(stoly.usun(gracz) ? "Usunięto." : "Nie ma mebla w pobliżu."));
+            return true;
+        }
+        if (args.length != 2) return false;
+        Stoly.Rodzaj rodzaj = switch (args[1].toLowerCase()) {
+            case "bj", "blackjack" -> Stoly.Rodzaj.BJ;
+            case "ruletka" -> Stoly.Rodzaj.RULETKA;
+            case "automat" -> Stoly.Rodzaj.AUTOMAT;
+            default -> null;
+        };
+        if (rodzaj == null) return false;
+        stoly.postaw(gracz, rodzaj);
         return true;
     }
 

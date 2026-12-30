@@ -4,3 +4,7 @@ start: 1000
 bonus: 250
 # Dostepne stawki (klikanie przycisku stawki przechodzi po kolei)
 stawki: [10, 50, 100, 500, 1000]
+# false = gry tylko przy stolach i automatach
+komenda-kasyno: true
+# popraw, jesli postac siedzi za wysoko lub za nisko
+wysokosc-siedzenia: 0.5
