@@ -1,0 +1,6 @@
+# Ile zetonow dostaje nowy gracz
+start: 1000
+# Dzienny bonus (/zetony bonus), raz na 24 godziny
+bonus: 250
+# Dostepne stawki (klikanie przycisku stawki przechodzi po kolei)
+stawki: [10, 50, 100, 500, 1000]

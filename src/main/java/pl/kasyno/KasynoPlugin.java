@@ -1,0 +1,97 @@
+package pl.kasyno;
+
+import java.util.List;
+import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.java.JavaPlugin;
+
+public final class KasynoPlugin extends JavaPlugin {
+    private Konta konta;
+    private Menu menu;
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        konta = new Konta(this);
+        menu = new Menu(this, konta);
+        getServer().getPluginManager().registerEvents(menu, this);
+        // zapis co 30 sekund
+        getServer().getScheduler().runTaskTimer(this, () -> konta.zapisz(), 600L, 600L);
+    }
+
+    @Override
+    public void onDisable() {
+        if (menu != null) menu.zamknijWszystko();
+        if (konta != null) konta.zapisz();
+    }
+
+    @Override
+    public boolean onCommand(CommandSender nadawca, Command komenda, String label, String[] args) {
+        if (komenda.getName().equals("kasynoadmin")) return admin(nadawca, args);
+
+        if (!(nadawca instanceof Player gracz)) {
+            nadawca.sendMessage("Ta komenda jest tylko dla graczy.");
+            return true;
+        }
+        if (komenda.getName().equals("kasyno")) {
+            menu.otworzGlowne(gracz);
+            return true;
+        }
+
+        // /zetony
+        if (args.length == 0) {
+            gracz.sendMessage(Menu.tekst("Masz " + konta.saldo(gracz.getUniqueId()) + " żetonów."));
+        } else if (args[0].equalsIgnoreCase("bonus")) {
+            long minuty = konta.odbierzBonus(gracz.getUniqueId());
+            gracz.sendMessage(Menu.tekst(minuty == 0
+                    ? "Odebrano dzienny bonus!"
+                    : "Następny bonus za " + (minuty / 60) + " h " + (minuty % 60) + " min."));
+        } else if (args[0].equalsIgnoreCase("przelej") && args.length == 3) {
+            Player cel = Bukkit.getPlayerExact(args[1]);
+            long ile = liczba(args[2]);
+            if (cel == null || cel.equals(gracz)) {
+                gracz.sendMessage(Menu.tekst("Nie ma takiego gracza online."));
+            } else if (ile <= 0 || !konta.pobierz(gracz.getUniqueId(), ile)) {
+                gracz.sendMessage(Menu.tekst("Zła kwota lub za mało żetonów."));
+            } else {
+                konta.dodaj(cel.getUniqueId(), ile);
+                gracz.sendMessage(Menu.tekst("Przelano " + ile + " żetonów do " + cel.getName() + "."));
+                cel.sendMessage(Menu.tekst(gracz.getName() + " przelał Ci " + ile + " żetonów."));
+            }
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    private boolean admin(CommandSender nadawca, String[] args) {
+        if (args.length != 3) return false;
+        if (!List.of("daj", "zabierz", "ustaw").contains(args[0].toLowerCase())) return false;
+        OfflinePlayer cel = Bukkit.getOfflinePlayerIfCached(args[1]);
+        long ile = liczba(args[2]);
+        if (cel == null || ile < 0) {
+            nadawca.sendMessage(Menu.tekst("Nieznany gracz lub zła kwota (0 - 1000000000)."));
+            return true;
+        }
+        switch (args[0].toLowerCase()) {
+            case "daj" -> konta.dodaj(cel.getUniqueId(), ile);
+            case "zabierz" -> konta.ustaw(cel.getUniqueId(), konta.saldo(cel.getUniqueId()) - ile);
+            default -> konta.ustaw(cel.getUniqueId(), ile);
+        }
+        nadawca.sendMessage(Menu.tekst("Saldo " + args[1] + ": " + konta.saldo(cel.getUniqueId())));
+        return true;
+    }
+
+    /** -1 dla blednej lub zbyt duzej wartosci. */
+    private static long liczba(String s) {
+        try {
+            long n = Long.parseLong(s);
+            return n >= 0 && n <= 1_000_000_000L ? n : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+}
