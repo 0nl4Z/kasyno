@@ -1,7 +1,8 @@
 name: Kasyno
-version: 1.2.0
+version: 1.9.0
 main: pl.kasyno.KasynoPlugin
 api-version: '26.3'
+softdepend: [Vault, Essentials]
 description: Kasyno na zetony - sloty, ruletka, blackjack, moneta
 
 commands:
@@ -9,12 +10,13 @@ commands:
     description: Otwiera kasyno
     permission: kasyno.graj
   zetony:
-    description: Stan konta, przelewy i dzienny bonus
-    usage: /zetony [bonus | przelej <gracz> <ile>]
+    aliases: [tokeny]
+    description: Stan i przelewy tokenow
+    usage: /tokeny [odbierz | przelej <gracz> <ile>]
     permission: kasyno.graj
   kasynoadmin:
     description: Zarzadzanie zetonami
-    usage: "/kasynoadmin <daj|zabierz|ustaw> <gracz> <ile> | postaw <bj|ruletka|automat> | usun"
+    usage: "/kasynoadmin <daj|zabierz|ustaw> <gracz> <ile> | postaw <bj|ruletka|automat|kantor> | usun"
     permission: kasyno.admin
 
 permissions:

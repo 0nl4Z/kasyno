@@ -22,6 +22,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 
 /** Wszystkie okna GUI kasyna. */
 public final class Menu implements Listener {
+    static final int MAX_STAWKA = 500_000;
     private enum Typ { GLOWNE, SLOTY, RULETKA, BLACKJACK, MONETA }
 
     private static final class Okno implements InventoryHolder {
@@ -65,8 +66,8 @@ public final class Menu implements Listener {
     }
 
     private List<Integer> stawki() {
-        List<Integer> lista = plugin.getConfig().getIntegerList("stawki").stream().filter(n -> n > 0).toList();
-        return lista.isEmpty() ? List.of(10, 50, 100) : lista;
+        List<Integer> lista = plugin.getConfig().getIntegerList("stawki").stream().filter(n -> n > 0 && n <= MAX_STAWKA).toList();
+        return lista.isEmpty() ? List.of(100, 500, 1000) : lista;
     }
 
     private long stawka(Okno o) {
@@ -112,10 +113,10 @@ public final class Menu implements Listener {
         inv.clear();
         ItemStack tlo = item(Material.GRAY_STAINED_GLASS_PANE, " ");
         for (int i = 0; i < inv.getSize(); i++) inv.setItem(i, tlo);
-        String saldo = "Saldo: " + konta.saldo(p.getUniqueId()) + " żetonów";
+        String saldo = "Tokeny: " + konta.saldo(p.getUniqueId());
 
         if (o.typ == Typ.GLOWNE) {
-            inv.setItem(4, item(Material.SUNFLOWER, saldo, "/zetony bonus - dzienna nagroda"));
+            inv.setItem(4, item(Material.SUNFLOWER, saldo, "Tokeny kupisz w kantorze"));
             inv.setItem(10, item(Material.LEVER, "Sloty"));
             inv.setItem(12, item(Material.CLOCK, "Ruletka"));
             inv.setItem(14, item(Material.PAPER, "Blackjack"));
@@ -125,7 +126,7 @@ public final class Menu implements Listener {
 
         inv.setItem(45, item(Material.ARROW, o.grupa == null ? "Powrót" : "Zamknij"));
         inv.setItem(49, item(Material.SUNFLOWER, saldo));
-        inv.setItem(53, item(Material.GOLD_BLOCK, "Stawka: " + stawka(o), "Kliknij, aby zmienić"));
+        inv.setItem(53, item(Material.GOLD_BLOCK, "Stawka: " + stawka(o), "Lewy klik: więcej, prawy: mniej"));
 
         switch (o.typ) {
             case SLOTY -> {
@@ -184,7 +185,7 @@ public final class Menu implements Listener {
         } else {
             o.inv.setItem(39, item(Material.LIME_CONCRETE, "Dobierz"));
             o.inv.setItem(40, item(Material.RED_CONCRETE, "Stój"));
-            if (bj.gracz.size() == 2) o.inv.setItem(41, item(Material.GOLD_INGOT, "Podwój"));
+            if (bj.gracz.size() == 2 && bj.stawka * 2 <= MAX_STAWKA) o.inv.setItem(41, item(Material.GOLD_INGOT, "Podwój"));
         }
     }
 
@@ -203,13 +204,14 @@ public final class Menu implements Listener {
         int slot = e.getRawSlot();
         if (slot < 0 || slot >= o.inv.getSize() || o.kreci) return;
         if (!e.isLeftClick() && !e.isRightClick()) return;
+        boolean wstecz = e.isRightClick();
         // otwieranie okien w trakcie zdarzenia jest niebezpieczne, wiec tick pozniej
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (p.getOpenInventory().getTopInventory().getHolder() == o && !o.kreci) obsluz(p, o, slot);
+            if (p.getOpenInventory().getTopInventory().getHolder() == o && !o.kreci) obsluz(p, o, slot, wstecz);
         });
     }
 
-    private void obsluz(Player p, Okno o, int slot) {
+    private void obsluz(Player p, Okno o, int slot, boolean wstecz) {
         if (o.typ == Typ.GLOWNE) {
             switch (slot) {
                 case 10 -> otworz(p, Typ.SLOTY, "Sloty", 0);
@@ -226,7 +228,7 @@ public final class Menu implements Listener {
             if (o.grupa == null) otworzGlowne(p);
             else p.closeInventory();
         } else if (slot == 53 && !rozdanieTrwa) {
-            o.stawka = (o.stawka + 1) % stawki().size();
+            o.stawka = Math.floorMod(o.stawka + (wstecz ? -1 : 1), stawki().size());
             o.bj = null;
             rysuj(p, o);
         } else {
@@ -266,7 +268,7 @@ public final class Menu implements Listener {
 
     private boolean pobierz(Player p, long ile) {
         if (konta.pobierz(p.getUniqueId(), ile)) return true;
-        p.sendMessage(tekst("Za mało żetonów! Zmień stawkę lub odbierz /zetony bonus."));
+        p.sendMessage(tekst("Za mało tokenów! Kup je w kantorze."));
         p.playSound(p.getLocation(), Sound.ENTITY_VILLAGER_NO, 1f, 1f);
         return false;
     }
@@ -293,7 +295,7 @@ public final class Menu implements Listener {
             rysuj(p, o);
             finisz.run();
             if (o.grupa != null) stoly.ekran(p.getWorld(), p.getLocation(), o.grupa, wynik);
-            p.sendMessage(tekst(wyplata > 0 ? "Wypłata: " + wyplata + " żetonów" : "Tym razem przegrana."));
+            p.sendMessage(tekst(wyplata > 0 ? "Wypłata: " + wyplata + " tokenów" : "Tym razem przegrana."));
             p.playSound(p.getLocation(), wyplata > 0 ? Sound.ENTITY_PLAYER_LEVELUP : Sound.ENTITY_VILLAGER_NO, 1f, 1f);
         }, 1L, 2L);
     }
@@ -371,7 +373,7 @@ public final class Menu implements Listener {
             bj.dobierz();
         } else if (slot == 40) {
             bj.stoj();
-        } else if (slot == 41 && bj.gracz.size() == 2) {
+        } else if (slot == 41 && bj.gracz.size() == 2 && bj.stawka * 2 <= MAX_STAWKA) {
             if (!pobierz(p, bj.stawka)) return;
             bj.podwoj();
         } else {

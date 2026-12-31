@@ -3,7 +3,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>pl.kasyno</groupId>
   <artifactId>Kasyno</artifactId>
-  <version>1.2.0</version>
+  <version>1.9.0</version>
 
   <properties>
     <maven.compiler.release>25</maven.compiler.release>

@@ -35,12 +35,13 @@ import org.joml.Vector3f;
  * z tym samym identyfikatorem. Lokalne osie: +z od gracza stawiajacego, +x w bok.
  */
 public final class Stoly implements Listener {
-    public enum Rodzaj { BJ, RULETKA, AUTOMAT }
+    public enum Rodzaj { BJ, RULETKA, AUTOMAT, KANTOR }
 
     private record Siedzenie(ArmorStand stojak, UUID krzeslo, String grupa) {}
 
     private final KasynoPlugin plugin;
     private final Menu menu;
+    Kantor kantor;
     private final NamespacedKey kGrupa, kRodzaj, kRola;
     private final Map<UUID, Siedzenie> siedzacy = new HashMap<>();
 
@@ -72,7 +73,7 @@ public final class Stoly implements Listener {
                 }
                 b.blok(Material.RED_CONCRETE, -0.3, 0.91, 0.3, 0.6, 0.12, 0.25); // shoe z kartami
                 for (int i = -1; i <= 1; i++) krzeslo(b, i * 0.9, -1.35);
-                b.krupier(1.15, "Blackjack");
+                b.postac(1.15, "Krupier", "Blackjack");
                 b.napis("BLACKJACK", 0, 2.45, 0);
                 b.klik(0, 0, 0, 1.6f, 1.0f, "stol");
             }
@@ -96,9 +97,31 @@ public final class Stoly implements Listener {
                     }
                 }
                 for (int i = -1; i <= 1; i++) krzeslo(b, i * 0.9, -1.35);
-                b.krupier(1.15, "Ruletka");
+                b.postac(1.15, "Krupier", "Ruletka");
                 b.napis("RULETKA", 0, 2.45, 0);
                 b.klik(0, 0, 0, 1.6f, 1.0f, "stol");
+            }
+            case KANTOR -> {
+                // lada
+                b.blok(Material.DARK_OAK_PLANKS, -1.2, 0, -0.35, 2.4, 0.9, 0.5);
+                b.blok(Material.SMOOTH_QUARTZ, -1.3, 0.9, -0.45, 2.6, 0.08, 0.7);
+                // stosy tokenow na ladzie
+                for (int i = 0; i < 3; i++) {
+                    b.blok(Material.GOLD_BLOCK, -0.9 + i * 0.22, 0.98, -0.25, 0.16, 0.1 + i * 0.07, 0.16);
+                }
+                b.blok(Material.IRON_BLOCK, 0.45, 0.98, -0.2, 0.45, 0.25, 0.3); // kasa
+                // slupki i daszek w paski
+                for (double x : new double[]{-1.3, 1.2}) {
+                    b.blok(Material.STRIPPED_DARK_OAK_LOG, x, 0, 0.9, 0.1, 2.4, 0.1);
+                    b.blok(Material.STRIPPED_DARK_OAK_LOG, x, 0.98, -0.4, 0.1, 1.42, 0.1);
+                }
+                for (int i = 0; i < 7; i++) {
+                    b.blok(i % 2 == 0 ? Material.RED_WOOL : Material.SMOOTH_QUARTZ,
+                            -1.4 + i * 0.4, 2.4, -0.6, 0.4, 0.12, 1.7);
+                }
+                b.postac(0.6, "Kasjer", "Tokeny");
+                b.napis("KANTOR TOKENÓW", 0, 2.85, 0);
+                b.klik(0, 0, -0.1, 2.4f, 1.2f, "stol");
             }
             case AUTOMAT -> {
                 b.blok(Material.POLISHED_BLACKSTONE, -0.45, 0, -0.3, 0.9, 0.8, 0.7);
@@ -175,7 +198,7 @@ public final class Stoly implements Listener {
         }
 
         /** Postac w czarnym stroju za stolem, zwrocona do graczy. */
-        void krupier(double z, String stol) {
+        void postac(double z, String imie, String stol) {
             Location l = przesun(srodek, 0, 0, z);
             l.setYaw(srodek.getYaw() + 180);
             srodek.getWorld().spawn(l, Mannequin.class, m -> {
@@ -183,7 +206,7 @@ public final class Stoly implements Listener {
                 m.setInvulnerable(true);
                 m.setGravity(false);
                 m.setSilent(true);
-                m.customName(Menu.tekst("Krupier"));
+                m.customName(Menu.tekst(imie));
                 m.setCustomNameVisible(true);
                 m.setDescription(Menu.tekst(stol));
                 m.getEquipment().setChestplate(ubranie(Material.LEATHER_CHESTPLATE, 0x151515));
@@ -272,6 +295,11 @@ public final class Stoly implements Listener {
         Player p = e.getPlayer();
         if (!p.hasPermission("kasyno.graj") || p.isSneaking()) return;
         Rodzaj rodzaj = Rodzaj.valueOf(dana(cel, kRodzaj));
+
+        if (rodzaj == Rodzaj.KANTOR) { // przy stoisku sie nie siada
+            kantor.otworz(p);
+            return;
+        }
 
         Siedzenie s = siedzacy.get(p.getUniqueId());
         if (s != null && s.grupa().equals(grupa)) { // juz siedzi - otworz gre

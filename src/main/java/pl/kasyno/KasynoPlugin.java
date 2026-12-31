@@ -12,6 +12,7 @@ public final class KasynoPlugin extends JavaPlugin {
     private Konta konta;
     private Menu menu;
     private Stoly stoly;
+    private Kantor kantor;
 
     @Override
     public void onEnable() {
@@ -20,10 +21,20 @@ public final class KasynoPlugin extends JavaPlugin {
         menu = new Menu(this, konta);
         stoly = new Stoly(this, menu);
         menu.stoly = stoly;
+        kantor = new Kantor(konta);
+        stoly.kantor = kantor;
+        getServer().getPluginManager().registerEvents(kantor, this);
+        getServer().getPluginManager().registerEvents(new Ochrona(konta), this);
         getServer().getPluginManager().registerEvents(menu, this);
         getServer().getPluginManager().registerEvents(stoly, this);
+        // po starcie wszystkich pluginow sprawdz ekonomie
+        getServer().getScheduler().runTask(this, () -> {
+            if (!konta.gotowkaSerwerowa()) getLogger().warning("Brak Vault lub ekonomii! Kantor nie dziala.");
+        });
         // zapis co 30 sekund
-        getServer().getScheduler().runTaskTimer(this, () -> konta.zapisz(), 600L, 600L);
+        getServer().getScheduler().runTaskTimer(this, () -> {
+            konta.zapisz();
+        }, 600L, 600L);
     }
 
     @Override
@@ -52,23 +63,20 @@ public final class KasynoPlugin extends JavaPlugin {
 
         // /zetony
         if (args.length == 0) {
-            gracz.sendMessage(Menu.tekst("Masz " + konta.saldo(gracz.getUniqueId()) + " żetonów."));
-        } else if (args[0].equalsIgnoreCase("bonus")) {
-            long minuty = konta.odbierzBonus(gracz.getUniqueId());
-            gracz.sendMessage(Menu.tekst(minuty == 0
-                    ? "Odebrano dzienny bonus!"
-                    : "Następny bonus za " + (minuty / 60) + " h " + (minuty % 60) + " min."));
+            gracz.sendMessage(Menu.tekst("Masz " + konta.saldo(gracz.getUniqueId()) + " tokenów."));
+        } else if (args[0].equalsIgnoreCase("odbierz")) {
+            konta.odbierzSkrytke(gracz);
         } else if (args[0].equalsIgnoreCase("przelej") && args.length == 3) {
             Player cel = Bukkit.getPlayerExact(args[1]);
             long ile = liczba(args[2]);
             if (cel == null || cel.equals(gracz)) {
                 gracz.sendMessage(Menu.tekst("Nie ma takiego gracza online."));
             } else if (ile <= 0 || !konta.pobierz(gracz.getUniqueId(), ile)) {
-                gracz.sendMessage(Menu.tekst("Zła kwota lub za mało żetonów."));
+                gracz.sendMessage(Menu.tekst("Zła kwota lub za mało tokenów."));
             } else {
                 konta.dodaj(cel.getUniqueId(), ile);
-                gracz.sendMessage(Menu.tekst("Przelano " + ile + " żetonów do " + cel.getName() + "."));
-                cel.sendMessage(Menu.tekst(gracz.getName() + " przelał Ci " + ile + " żetonów."));
+                gracz.sendMessage(Menu.tekst("Przelano " + ile + " tokenów do " + cel.getName() + "."));
+                cel.sendMessage(Menu.tekst(gracz.getName() + " przelał Ci " + ile + " tokenów."));
             }
         } else {
             return false;
@@ -88,12 +96,16 @@ public final class KasynoPlugin extends JavaPlugin {
             nadawca.sendMessage(Menu.tekst("Nieznany gracz lub zła kwota (0 - 1000000000)."));
             return true;
         }
+        if (!args[0].equalsIgnoreCase("daj") && cel.getPlayer() == null) {
+            nadawca.sendMessage(Menu.tekst("Zabrać lub ustawić tokeny można tylko graczowi online."));
+            return true;
+        }
         switch (args[0].toLowerCase()) {
             case "daj" -> konta.dodaj(cel.getUniqueId(), ile);
             case "zabierz" -> konta.ustaw(cel.getUniqueId(), konta.saldo(cel.getUniqueId()) - ile);
             default -> konta.ustaw(cel.getUniqueId(), ile);
         }
-        nadawca.sendMessage(Menu.tekst("Saldo " + args[1] + ": " + konta.saldo(cel.getUniqueId())));
+        nadawca.sendMessage(Menu.tekst("Tokeny " + args[1] + ": " + konta.saldo(cel.getUniqueId())));
         return true;
     }
 
@@ -111,6 +123,7 @@ public final class KasynoPlugin extends JavaPlugin {
             case "bj", "blackjack" -> Stoly.Rodzaj.BJ;
             case "ruletka" -> Stoly.Rodzaj.RULETKA;
             case "automat" -> Stoly.Rodzaj.AUTOMAT;
+            case "kantor", "stoisko" -> Stoly.Rodzaj.KANTOR;
             default -> null;
         };
         if (rodzaj == null) return false;
